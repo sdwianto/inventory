@@ -4,6 +4,7 @@ import { detectStockRecon } from '@/lib/recon/stock-recon';
 import { detectPoReceiptRecon } from '@/lib/recon/po-receipt-recon';
 import { detectPoVendorLineRecon } from '@/lib/recon/po-vendor-line-recon';
 import { detectGrniRecon } from '@/lib/recon/grni-recon';
+import { detectHutangPaymentSyncRecon } from '@/lib/recon/hutang-payment-sync-recon';
 import { detectPlanIssueRecon } from '@/lib/recon/plan-issue-recon';
 import { detectControlsRecon } from '@/lib/recon/controls-recon';
 import { listReconTenantIds } from '@/lib/recon/context';
@@ -22,10 +23,20 @@ async function detectPoReceiptAndVendorLines(db: Db, tenantId: string, opts: { n
   };
 }
 
+async function detectGrniAndPaymentSync(db: Db, tenantId: string, opts: { now?: Date }): Promise<ReconDetectResult> {
+  const grni = await detectGrniRecon(db, tenantId, opts);
+  const payments = await detectHutangPaymentSyncRecon(db, tenantId, opts);
+  return {
+    findings: [...grni.findings, ...payments.findings],
+    ...(grni.counts ? { counts: grni.counts } : {}),
+    meta: { ...(grni.meta || {}), ...(payments.meta || {}) },
+  };
+}
+
 const DETECTORS: Record<ReconJob, Detector> = {
   stock: detectStockRecon,
   'po-receipt': detectPoReceiptAndVendorLines,
-  grni: detectGrniRecon,
+  grni: detectGrniAndPaymentSync,
   'plan-issue': detectPlanIssueRecon,
   controls: detectControlsRecon,
 };

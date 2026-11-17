@@ -49,6 +49,7 @@ const KIND_LABEL: Record<ReconKind, string> = {
   GRNI_UNBILLED_AGED: 'GRN lama belum ditagih',
   GL_INVENTORY_VS_VALUATION: 'GL Persediaan ≠ nilai stok',
   GL_CONSUMPTION_UNJOURNALED: 'Pemakaian tanpa jurnal',
+  HUTANG_PAYMENT_PUSH_STUCK: 'Pembayaran belum tersinkron ke vendor',
   RL_UNLINKED: 'RL belum tertaut',
   RL_OVER_REFERENCE_UNAPPROVED: 'Melebihi acuan tanpa alasan',
   PBL_MUTATING_WITH_RL: 'PBL memotong stok + RL',

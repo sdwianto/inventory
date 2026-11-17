@@ -32,6 +32,7 @@ export const RECON_KINDS = {
     'GRNI_UNBILLED_AGED',
     'GL_INVENTORY_VS_VALUATION',
     'GL_CONSUMPTION_UNJOURNALED',
+    'HUTANG_PAYMENT_PUSH_STUCK',
   ],
   'plan-issue': [
     'RL_UNLINKED',

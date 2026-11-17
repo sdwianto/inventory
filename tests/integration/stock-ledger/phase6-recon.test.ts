@@ -138,6 +138,11 @@ describe.skipIf(!MongoMemoryReplSet)('Fase 6 rekonsiliasi harian', { timeout: 12
       attempts: 3, lastError: 'HTTP 503', updatedAt: ago(2 * H),
       payload: { poId: 'po-vl', noPO: 'PO-VL', lineId: 'VL3', kode: 'P-Z', decision: 'ACCEPTED', vendorTenantId: 'v1' },
     });
+    await db.collection('integration_outbox').insertOne({
+      id: 'ob-hutang-pay', type: 'ENSURE_PUSH_HUTANG_PAYMENT', aggregateId: 'h-pay:paid-external', tenantId: TID, status: 'FAILED',
+      attempts: 8, lastError: 'HTTP 404 INVOICE_NOT_FOUND', updatedAt: ago(2 * H),
+      payload: { hutangId: 'h-pay', noHutang: 'HT-PAY', noInvoice: 'INV-PAY', vendorTenantId: 'v1', vendorInvoiceId: 'vinv-pay', event: 'PAID_EXTERNAL' },
+    });
     await db.collection('hutang').insertOne({
       id: 'h-offpo', tenantId: TID, referenceType: 'VENDOR_INVOICE', noHutang: 'HT-OFFPO', noInvoice: 'INV-OFFPO', noPO: 'PO-VL',
       vendorTenantId: 'v1', approvalStatus: 'PENDING_REVIEW', matchStatus: 'EXCEPTION',

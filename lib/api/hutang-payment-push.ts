@@ -54,7 +54,7 @@ type HutangLike = {
   paidExternalAt?: unknown;
   updatedAt?: unknown;
   creditNotes?: unknown;
-  paymentSync?: { cashPaid?: unknown } | null;
+  paymentSync?: { cashPaid?: unknown; terbayar?: unknown } | null;
 };
 
 /** Hutang dari invoice vendor terintegrasi (punya pasangan piutang di Sales). */
@@ -160,7 +160,9 @@ async function pushOne(db: Db, row: IntegrationOutboxDoc): Promise<Record<string
     salesAppUrl: config.salesAppUrl,
     apiKey,
     correlationId: row.correlationId || undefined,
-    idempotencyKey: `hutang-payment:${p.hutangId}:${cashPaid}`,
+    // Per baris outbox + state: retry baris yang sama di-replay Sales; body berbeda (sisa/status berubah karena
+    // CN/DN) memakai key baru — key yang sama dengan body berbeda ditolak 409 IDEMPOTENCY_CONFLICT oleh Sales.
+    idempotencyKey: `hutang-payment:${row.id}:${cashPaid}:${Math.max(0, Number(hutang.sisa) || 0)}`,
     body: {
       customerTenantId: row.tenantId,
       vendorTenantId: p.vendorTenantId,
@@ -179,7 +181,13 @@ async function pushOne(db: Db, row: IntegrationOutboxDoc): Promise<Record<string
   // Penanda sinkron — dibaca sapuan penyusul. Tidak menyentuh updatedAt/status (filter CAS hutang tidak terganggu).
   await db.collection('hutang').updateOne(
     { id: p.hutangId, tenantId: row.tenantId },
-    { $set: { paymentSync: { cashPaid, at: new Date(), action: res.action, noReceipt: res.noReceipt || null } } },
+    {
+      $set: {
+        paymentSync: {
+          cashPaid, terbayar: Number(hutang.terbayar) || 0, at: new Date(), action: res.action, noReceipt: res.noReceipt || null,
+        },
+      },
+    },
   );
   return { action: res.action, noReceipt: res.noReceipt || null, cashPaid };
 }
@@ -289,15 +297,24 @@ export async function sweepHutangPaymentSync(
     vendorInvoiceId: { $type: 'string', $ne: '' },
     terbayar: { $gt: 0 },
     updatedAt: { $lt: before },
-    $expr: { $gt: ['$terbayar', { $ifNull: ['$paymentSync.cashPaid', 0] }] },
+    // `paymentSync.terbayar` = terbayar mentah terakhir yang sudah diperiksa — hutang yang terbayarnya naik hanya
+    // karena credit note ditandai juga, supaya tidak menyumbat jendela kandidat di setiap sapuan.
+    $expr: { $gt: ['$terbayar', { $ifNull: ['$paymentSync.terbayar', { $ifNull: ['$paymentSync.cashPaid', 0] }] }] },
   }).project({
     id: 1, tenantId: 1, noHutang: 1, noInvoice: 1, vendorTenantId: 1, vendorInvoiceId: 1, terbayar: 1, creditNotes: 1, paymentSync: 1,
   }).limit(limit * 4).toArray() as HutangLike[];
   for (const h of candidates) {
     if (resynced >= limit) break;
     const cashPaid = hutangCashPaid(h);
-    if (cashPaid <= (Number(h.paymentSync?.cashPaid) || 0)) continue;
     const tenantId = String((h as { tenantId?: unknown }).tenantId || 'default');
+    if (cashPaid <= (Number(h.paymentSync?.cashPaid) || 0)) {
+      // Kenaikan terbayar hanya dari credit note — tidak ada kas baru; catat agar tidak dipindai ulang.
+      await db.collection('hutang').updateOne(
+        { id: String(h.id), tenantId },
+        { $set: { 'paymentSync.terbayar': Number(h.terbayar) || 0, 'paymentSync.cashPaid': Number(h.paymentSync?.cashPaid) || 0 } },
+      );
+      continue;
+    }
     const pending = await db.collection(INTEGRATION_OUTBOX_COLLECTION).countDocuments(
       { type: TYPE, tenantId, 'payload.hutangId': String(h.id), status: { $in: ['PENDING', 'FAILED', 'PROCESSING'] } },
       { limit: 1 },

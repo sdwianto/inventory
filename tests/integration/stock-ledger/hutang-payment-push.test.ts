@@ -46,6 +46,7 @@ vi.mock('@/lib/api/hutang-payment-push', async () => {
 
 const { handleVendorHutang } = await import('@/lib/api/handlers/vendor-hutang');
 const { drainHutangPaymentsForHutang, sweepHutangPaymentSync, hutangCashPaid } = await import('@/lib/api/hutang-payment-push');
+const { detectHutangPaymentSyncRecon } = await import('@/lib/recon/hutang-payment-sync-recon');
 
 type ReplSet = { getUri(): string; stop(): Promise<boolean> };
 let MongoMemoryReplSet: { create(opts: unknown): Promise<ReplSet> } | null = null;
@@ -157,5 +158,44 @@ describe.skipIf(!MongoMemoryReplSet)('Sinkron pembayaran hutang → piutang vend
     expect((await sweepHutangPaymentSync(db, { now: new Date() })).resynced).toBe(0);
     await drainHutangPaymentsForHutang(db, TID, 'h-miss');
     expect((await sweepHutangPaymentSync(db, { now: new Date() })).resynced).toBe(0);
+  });
+
+  it('Idempotency-Key berbeda per baris & state (hindari 409 IDEMPOTENCY_CONFLICT saat body berubah)', async () => {
+    await db.collection('hutang').insertOne(hutang());
+    await call('/hutang/h1/bayar', { amount: 1_000_000, metode: 'TRANSFER' });
+    await drainHutangPaymentsForHutang(db, TID, 'h1');
+    await call('/hutang/h1/bayar', { amount: 975_000, metode: 'TRANSFER' });
+    await drainHutangPaymentsForHutang(db, TID, 'h1');
+    const keys = pushCustomerPayment.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys[0]).toMatch(/:1000000:975000$/);
+    expect(keys[1]).toMatch(/:1975000:0$/);
+  });
+
+  it('kenaikan terbayar hanya dari credit note → tidak dikirim, ditandai, tidak dipindai ulang', async () => {
+    const old = new Date(Date.now() - 3_600_000);
+    await db.collection('hutang').insertOne(hutang({
+      id: 'h-cn2', noHutang: 'HT-CN2', terbayar: 100_000, sisa: 1_875_000, updatedAt: old, creditNotes: [{ amount: 100_000 }],
+    }));
+    expect((await sweepHutangPaymentSync(db, { now: new Date() })).resynced).toBe(0);
+    expect(await db.collection('hutang').findOne({ id: 'h-cn2' })).toMatchObject({ paymentSync: { terbayar: 100_000, cashPaid: 0 } });
+    expect(await db.collection(OUTBOX).countDocuments({})).toBe(0);
+    const scanned = await db.collection('hutang').countDocuments({
+      $expr: { $gt: ['$terbayar', { $ifNull: ['$paymentSync.terbayar', { $ifNull: ['$paymentSync.cashPaid', 0] }] }] },
+    });
+    expect(scanned).toBe(0);
+  });
+
+  it('push gagal > 30 menit / berhenti otomatis → temuan rekonsiliasi HUTANG_PAYMENT_PUSH_STUCK', async () => {
+    const old = new Date(Date.now() - 3_600_000);
+    await db.collection(OUTBOX).insertOne({
+      id: 'ob-x', type: 'ENSURE_PUSH_HUTANG_PAYMENT', aggregateId: 'h9:paid-external', tenantId: TID, status: 'FAILED', attempts: 8,
+      lastError: 'Invoice INV9 tidak ditemukan', payload: { hutangId: 'h9', noHutang: 'HT9', noInvoice: 'INV9', vendorTenantId: 'abahf' },
+      createdAt: old, updatedAt: old,
+    });
+    const r = await detectHutangPaymentSyncRecon(db, TID, { now: new Date() });
+    expect(r.findings).toEqual([expect.objectContaining({
+      kind: 'HUTANG_PAYMENT_PUSH_STUCK', refType: 'HUTANG', refNo: 'HT9', detail: expect.stringContaining('berhenti otomatis'),
+    })]);
   });
 });
