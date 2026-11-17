@@ -33,6 +33,8 @@ export const INTEGRATION_OUTBOX_TYPES = {
   ENSURE_PRODUCT_ENRICHMENT: 'ENSURE_PRODUCT_ENRICHMENT',
   /** Keputusan purchasing atas baris tambahan vendor → tanda baris SO di Sales. aggregateId = `poId:lineId`. */
   ENSURE_PUSH_VENDOR_LINE_DECISION: 'ENSURE_PUSH_VENDOR_LINE_DECISION',
+  /** Hutang vendor-invoice dibayar (Lunas luar sistem / Bayar) → piutang vendor di Sales ikut berkurang. aggregateId = `hutangId:event`. */
+  ENSURE_PUSH_HUTANG_PAYMENT: 'ENSURE_PUSH_HUTANG_PAYMENT',
 } as const;
 
 export type IntegrationOutboxType =

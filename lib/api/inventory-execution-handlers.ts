@@ -300,6 +300,15 @@ export async function executeVendorLineDecisionPushJob(
   return runVendorLineDecisionPushJob(db, tenantId, payload);
 }
 
+export async function executeHutangPaymentPushJob(
+  db: Db,
+  tenantId: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { runHutangPaymentPushJob } = await import('@/lib/api/hutang-payment-push');
+  return runHutangPaymentPushJob(db, tenantId, payload);
+}
+
 export async function executeAuditLogPurgeJob(
   db: Db,
 ): Promise<Record<string, unknown>> {

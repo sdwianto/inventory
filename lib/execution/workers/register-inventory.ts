@@ -23,6 +23,7 @@ import {
   executeNotificationOutboxDrainJob,
   executeCustomerTaxProfilePushJob,
   executeVendorLineDecisionPushJob,
+  executeHutangPaymentPushJob,
   executeSandboxResetJob,
   executeWebhookInboxJob,
   executeProductEnrichmentSyncJob,
@@ -272,6 +273,19 @@ export function registerInventoryHandlers(): void {
     lockKeyFromPayload: (payload, job) => `vendor-line-decision:${job.tenantId}:${String(payload.poId || job.id)}`,
     handler: async (ctx, payload) => assertExecutionHandlerSuccess(
       await executeVendorLineDecisionPushJob(ctx.db, ctx.tenantId, payload),
+    ),
+  });
+
+  registerHandler<Record<string, unknown>>({
+    type: 'HUTANG_PAYMENT_PUSH',
+    domain: 'inventory',
+    classification: 'IO_INTENSIVE',
+    requiredCapabilities: ['SYNC'],
+    requiresLock: true,
+    lockTtlTier: 'SHORT',
+    lockKeyFromPayload: (payload, job) => `hutang-payment:${job.tenantId}:${String(payload.hutangId || job.id)}`,
+    handler: async (ctx, payload) => assertExecutionHandlerSuccess(
+      await executeHutangPaymentPushJob(ctx.db, ctx.tenantId, payload),
     ),
   });
 

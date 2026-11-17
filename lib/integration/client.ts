@@ -190,6 +190,15 @@ export type PushPoLineDecisionResult = {
   raw: Record<string, unknown>;
 };
 
+export type PushCustomerPaymentInput = PushPoLineDecisionInput;
+
+export type PushCustomerPaymentResult = {
+  action: string;
+  noReceipt?: string;
+  amount?: number;
+  raw: Record<string, unknown>;
+};
+
 function normalizeBaseUrl(url: string): string {
   return String(url || '').replace(/\/$/, '');
 }
@@ -1018,6 +1027,74 @@ export class IntegrationClient {
         action,
         salesOrderId: nested.salesOrderId ? String(nested.salesOrderId) : undefined,
         noSO: nested.noSO ? String(nested.noSO) : undefined,
+        raw: nested,
+      };
+    } catch (e) {
+      const err = e instanceof IntegrationError
+        ? e
+        : new IntegrationError(e instanceof Error ? e.message : String(e), { correlationId, cause: e });
+      await finishIntegrationCommand(this.db, commandId, {
+        status: 'FAILED',
+        errorCode: err.code,
+        errorMessage: err.message,
+        errorClass: err.errorClass,
+        httpStatus: err.httpStatus ?? null,
+      });
+      throw err;
+    }
+  }
+
+  /** Hutang vendor-invoice dibayar customer → penerimaan piutang vendor di Sales (state kas terbayar kumulatif). */
+  async pushCustomerPayment(input: PushCustomerPaymentInput): Promise<PushCustomerPaymentResult> {
+    const correlationId = String(input.correlationId || randomUUID()).trim();
+    const url = `${normalizeBaseUrl(input.salesAppUrl)}/api/v1/integrations/customer-payment`;
+    const commandId = await startIntegrationCommand(this.db, {
+      correlationId,
+      commandType: 'PushCustomerPayment',
+      grnId: null,
+    });
+    try {
+      const res = await this.transport.request({
+        method: 'POST',
+        url,
+        pool: 'invoice',
+        timeoutMs: input.timeoutMs ?? 15_000,
+        maxAttempts: 1,
+        correlationId,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/vnd.dawam.integration.v1+json',
+          'X-Api-Key': input.apiKey,
+          'Idempotency-Key': input.idempotencyKey,
+          'X-Correlation-Id': correlationId,
+          ...buildTraceHttpHeaders(),
+        },
+        body: JSON.stringify({ ...input.body, correlationId }),
+      });
+      let data: Record<string, unknown> = {};
+      try {
+        data = await res.json() as Record<string, unknown>;
+      } catch {
+        data = {};
+      }
+      throwIfHttpFailed(res, data, correlationId);
+      const nested = (data.result && typeof data.result === 'object')
+        ? data.result as Record<string, unknown>
+        : data;
+      const action = String(nested.action || '').trim();
+      if (!action) {
+        throw new IntegrationError('Sales.app tidak mengembalikan action sinkron pembayaran', {
+          code: 'VALIDATION',
+          errorClass: 'validation',
+          retryable: false,
+          correlationId,
+        });
+      }
+      await finishIntegrationCommand(this.db, commandId, { status: 'SUCCEEDED' });
+      return {
+        action,
+        noReceipt: nested.noReceipt ? String(nested.noReceipt) : undefined,
+        amount: typeof nested.amount === 'number' ? nested.amount : undefined,
         raw: nested,
       };
     } catch (e) {

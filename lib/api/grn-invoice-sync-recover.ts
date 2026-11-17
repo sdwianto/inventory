@@ -206,5 +206,13 @@ export async function sweepAllStuckGrnInvoiceSyncs(
     /* best-effort */
   }
 
+  try {
+    const { sweepHutangPaymentSync } = await import('@/lib/api/hutang-payment-push');
+    const payments = await sweepHutangPaymentSync(db, { now: new Date(now) });
+    enqueued += payments.requeued;
+  } catch {
+    /* best-effort */
+  }
+
   return { scanned: rows.length, enqueued, cancelledMisrouted };
 }

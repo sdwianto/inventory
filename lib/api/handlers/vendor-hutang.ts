@@ -31,6 +31,7 @@ import {
   stripHutangListSnapshot,
 } from '@/lib/api/hutang-filters';
 import { invalidateDashboardSnapshot } from '@/lib/api/dashboard-snapshot';
+import { enqueueHutangPaymentPush, insertHutangPaymentOutbox } from '@/lib/api/hutang-payment-push';
 import { buildHutangPaymentJournalLines, buildPaidExternalJournalLines, reverseJournalDetails } from '@/lib/api/journal-lines';
 import { postVendorHutangJournal, voidVendorHutangJournal } from '@/lib/api/hutang-vendor-journal';
 import { resolveKasRekening } from '@/lib/api/cash-bank-accounts';
@@ -477,6 +478,8 @@ export async function handleVendorHutang({
           txOpts(session),
         );
         if (marked.matchedCount === 0) throw new CasConflictError();
+        // Sinkron ke piutang vendor terintegrasi (Sales) — intent dicatat atomik bersama pelunasan.
+        await insertHutangPaymentOutbox(txDb, tenantId, hutang, 'PAID_EXTERNAL', 'paid-external', session);
         const payLines = buildPaidExternalJournalLines({
           noDoc: hutang.noInvoice || hutang.noHutang || String(hutang.id),
           amount: sisa,
@@ -498,6 +501,7 @@ export async function handleVendorHutang({
       const msg = e instanceof Error ? e.message : 'Gagal menandai lunas eksternal';
       return err(msg, 400);
     }
+    await enqueueHutangPaymentPush(db, tenantId, String(hutang.id), `hutang-payment:${hutang.id}:paid-external`);
     await invalidateDashboardSnapshot(db, tenantId);
     const updated = await db.collection('hutang').findOne(docIdFilter(hutang));
     return ok(clean(updated));
@@ -562,6 +566,7 @@ export async function handleVendorHutang({
           { returnDocument: 'after', ...txOpts(session) },
         ) as Record<string, unknown> | null;
         if (!updated) throw new Error('Pembayaran melebihi sisa hutang (sudah berubah — muat ulang halaman)');
+        await insertHutangPaymentOutbox(txDb, String(tenantId), hutang, 'BAYAR', `pay:${paymentId}`, session);
 
         await txDb.collection('hutang_pembayaran').insertOne(stampTenantId(tenantId, {
           id: paymentId,
@@ -595,6 +600,7 @@ export async function handleVendorHutang({
       return err(msg, 400);
     }
 
+    await enqueueHutangPaymentPush(db, String(tenantId), String(hutang.id), `hutang-payment:${hutang.id}:pay:${paymentId}`);
     await invalidateDashboardSnapshot(db, tenantId);
     return ok(clean(updated));
   }
