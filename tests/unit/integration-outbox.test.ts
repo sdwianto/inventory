@@ -195,6 +195,23 @@ describe('integration-outbox H1.1', () => {
     expect(grns[0].invoiceSyncStatus).toBe('FAILED');
   });
 
+  it('applyGrnInvoiceNotifyResult: invoiceNotRequired → DONE + tanda tanpa faktur, tanpa recovery', async () => {
+    const grns: Record<string, unknown>[] = [{ id: 'g2' }];
+    const db = {
+      collection: () => ({
+        updateOne: async (_f: unknown, u: { $set: Record<string, unknown> }) => {
+          Object.assign(grns[0], u.$set);
+          return { modifiedCount: 1 };
+        },
+      }),
+    } as never;
+    const r = await applyGrnInvoiceNotifyResult(db, 'g2', {
+      noInvoice: null, invoiceId: null, invoiceNotRequired: true, hutang: { skipped: true, reason: 'all_rejected' },
+    });
+    expect(r).toMatchObject({ invoiceSyncStatus: 'DONE', needsRecovery: false, hasInvoice: false });
+    expect(grns[0]).toMatchObject({ invoiceSyncStatus: 'DONE', invoiceNotRequired: true, invoiceSyncError: null });
+  });
+
   it('inserts ENSURE_GOODS_RETURN_CN once per RTV (dedupe)', async () => {
     const col = memoryCollection();
     const db = { collection: () => col } as never;

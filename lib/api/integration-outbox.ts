@@ -248,6 +248,8 @@ export async function applyGrnInvoiceNotifyResult(
   } else {
     invoiceSyncStatus = 'DONE';
     patch.invoiceSyncStatus = 'DONE';
+    // Semua barang ditolak saat GRN → Sales sengaja tidak membuat faktur; tandai agar UI tidak minta "Buat faktur".
+    if (invoiceSync.invoiceNotRequired) patch.invoiceNotRequired = true;
     if (invoiceSync.noInvoice) patch.noInvoice = invoiceSync.noInvoice;
     if (invoiceSync.invoiceId) patch.vendorInvoiceId = invoiceSync.invoiceId;
     const hutang = invoiceSync.hutang as Record<string, unknown> | undefined;

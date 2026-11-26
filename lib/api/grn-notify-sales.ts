@@ -238,6 +238,18 @@ export async function notifyGrnPostedToSales(
 
     recordIntegrationHold('inventory', 'grn_notify_sales', true, Date.now() - holdStarted);
 
+    if (created.invoiceNotRequired) {
+      // Semua barang ditolak saat GRN: tidak ada faktur & tidak ada hutang — sinkron selesai (DONE).
+      return {
+        noInvoice: null,
+        invoiceId: null,
+        invoiceNotRequired: true,
+        created: false,
+        posted: false,
+        hutang: { skipped: true, reason: 'all_rejected' },
+      };
+    }
+
     const data: Record<string, unknown> = {
       ...created.raw,
       invoiceId: created.invoiceId,

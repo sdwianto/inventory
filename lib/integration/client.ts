@@ -34,6 +34,8 @@ export type CreateInvoiceFromGrnResult = {
   created?: boolean;
   posted?: boolean;
   invoicePayload: Record<string, unknown> | null;
+  /** true = semua barang ditolak saat GRN → Sales sengaja tidak membuat faktur (sukses, bukan gagal). */
+  invoiceNotRequired?: boolean;
   raw: Record<string, unknown>;
 };
 
@@ -209,6 +211,24 @@ function normalizeInvoiceResponse(data: Record<string, unknown>): CreateInvoiceF
     : data;
   const invoiceId = String(nested.invoiceId || '').trim();
   const noInvoice = String(nested.invoiceNo || nested.noInvoice || '').trim();
+  if (!invoiceId && nested.invoiceNotRequired === true) {
+    return {
+      invoiceId: '',
+      invoiceNo: '',
+      noInvoice: '',
+      amount: 0,
+      currency: String(nested.currency || 'IDR'),
+      status: 'NONE',
+      createdAt: String(nested.createdAt || new Date().toISOString()),
+      noDO: String(nested.noDO || ''),
+      vendorTenantId: String(nested.vendorTenantId || ''),
+      created: false,
+      posted: false,
+      invoicePayload: null,
+      invoiceNotRequired: true,
+      raw: nested,
+    };
+  }
   if (!invoiceId) {
     throw new IntegrationError('Sales.app tidak mengembalikan invoiceId — faktur tidak dibuat', {
       code: 'VALIDATION',

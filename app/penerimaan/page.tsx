@@ -112,6 +112,13 @@ function itemRowKey(it: JsonObject | undefined, idx: number) {
 }
 
 function invoiceSyncLabel(row: JsonObject) {
+  if (row?.invoiceNotRequired) {
+    return (
+      <span className="text-slate-500 text-xs" title="Semua barang ditolak saat penerimaan — vendor tidak menerbitkan faktur, tidak ada hutang.">
+        Tanpa faktur (ditolak)
+      </span>
+    );
+  }
   if (row?.invoiceSyncStatus === 'SYNCING') {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-blue-600" title="Sedang sync CreateInvoice ke sales.app">
@@ -138,7 +145,7 @@ function invoiceSyncLabel(row: JsonObject) {
 }
 
 const needsInvoiceReplay = (row: JsonObject): boolean => Boolean(
-  row?.status === 'POSTED' && row?.noDO && !row?.reversalPendingId && (
+  row?.status === 'POSTED' && row?.noDO && !row?.reversalPendingId && !row?.invoiceNotRequired && (
     !row?.noInvoice
     || row?.invoiceSyncStatus === 'FAILED'
     || row?.invoiceSyncStatus === 'PENDING'
@@ -275,7 +282,9 @@ export default function PenerimaanPage() {
     setReplayingInvoice(id);
     try {
       const data = await replayInvoiceMutation(id);
-      if (data.noInvoice || data.invoiceSyncStatus === 'DONE') {
+      if (data.invoiceNotRequired) {
+        toast.info(`GRN ${noGRN || ''}: semua barang ditolak — tidak ada faktur/hutang`);
+      } else if (data.noInvoice || data.invoiceSyncStatus === 'DONE') {
         toast.success(`Faktur ${data.noInvoice || noGRN} siap`);
         invalidateHutangBadges();
       } else if (data.invoiceSyncStatus === 'FAILED' || data.invoiceSync?.error) {
@@ -517,7 +526,9 @@ export default function PenerimaanPage() {
       }, overReceiveReason);
       const from = supplierLabel(data);
       toast.success(`Barang diterima dari ${from} — stok diperbarui`);
-      if (data.noInvoice || data.invoiceSyncStatus === 'DONE') {
+      if (data.invoiceNotRequired || data.invoiceSync?.invoiceNotRequired) {
+        toast.info('Semua barang ditolak — vendor tidak menerbitkan faktur, tidak ada hutang');
+      } else if (data.noInvoice || data.invoiceSyncStatus === 'DONE') {
         toast.success(data.noInvoice ? `Faktur ${data.noInvoice} siap` : 'Faktur siap');
         invalidateHutangBadges();
       } else if (data.invoiceSync?.error || data.invoiceSyncStatus === 'FAILED') {

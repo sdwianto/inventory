@@ -269,6 +269,7 @@ export async function postGoodsReceipt(
       posted.invoiceSyncStatus = refreshed.invoiceSyncStatus;
       if (refreshed.noInvoice) posted.noInvoice = String(refreshed.noInvoice);
       if (refreshed.hutangId) posted.hutangId = String(refreshed.hutangId);
+      if (refreshed.invoiceNotRequired) posted.invoiceNotRequired = true;
     }
   }
 

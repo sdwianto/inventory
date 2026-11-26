@@ -87,6 +87,51 @@ describe('contract: CreateInvoiceFromGrn (grn-posted)', () => {
     expect(db.commands.some((c) => c.status === 'SUCCEEDED')).toBe(true);
   });
 
+  it('200 invoiceNotRequired (semua barang ditolak) → sukses tanpa faktur, bukan VALIDATION', async () => {
+    const db = mockDb();
+    const transport: IntegrationTransport = {
+      request: async () => jsonResponse(200, {
+        message: 'GRN diproses — semua barang ditolak customer, tidak ada faktur',
+        invoiceNotRequired: true,
+        invoiceId: null,
+        invoiceNo: null,
+        noInvoice: null,
+        amount: 0,
+        currency: 'IDR',
+        status: 'NONE',
+        noDO: 'DO-9',
+        vendorTenantId: 'vendor-a',
+      }),
+    };
+    const client = new IntegrationClient(db as never, transport);
+    const result = await client.createInvoiceFromGrn({
+      salesAppUrl: 'http://sales:3000',
+      apiKey: 'sk_test',
+      idempotencyKey: 'grn-9',
+      body: { grnId: 'grn-9', noDO: 'DO-9' },
+      grnId: 'grn-9',
+    });
+    expect(result.invoiceNotRequired).toBe(true);
+    expect(result.invoiceId).toBe('');
+    expect(result.amount).toBe(0);
+    expect(result.invoicePayload).toBeNull();
+    expect(db.commands.some((c) => c.status === 'SUCCEEDED')).toBe(true);
+  });
+
+  it('200 tanpa invoiceId dan tanpa invoiceNotRequired tetap VALIDATION', async () => {
+    const db = mockDb();
+    const transport: IntegrationTransport = {
+      request: async () => jsonResponse(200, { noDO: 'DO-10', vendorTenantId: 'vendor-a' }),
+    };
+    const client = new IntegrationClient(db as never, transport);
+    await expect(client.createInvoiceFromGrn({
+      salesAppUrl: 'http://sales:3000',
+      apiKey: 'sk_test',
+      idempotencyKey: 'grn-10',
+      body: { grnId: 'grn-10' },
+    })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
   it('idempotent replay → same invoiceId', async () => {
     const db = mockDb();
     const transport: IntegrationTransport = {
