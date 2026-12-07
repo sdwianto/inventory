@@ -50,8 +50,10 @@ export async function shortClosePoRemaining(
     return { ok: false, status: 400, error: `PO status ${status || '-'} tidak punya sisa yang bisa ditutup` };
   }
   const items = Array.isArray(po.items) ? po.items : [];
-  if (!items.some((it) => (Number(it.qtyReceived) || 0) > 0)) {
-    return { ok: false, status: 400, error: 'PO belum ada penerimaan — gunakan batal PO, bukan tutup sisa' };
+  // Sudah ada barang diterima ATAU dikirim vendor (mis. semua ditolak saat GRN) → tutup sisa, bukan batal PO:
+  // SO vendor sudah punya pengiriman sehingga pembatalan SO ditolak Sales.
+  if (!items.some((it) => (Number(it.qtyReceived) || 0) > 0 || (Number((it as { qtyShipped?: unknown }).qtyShipped) || 0) > 0)) {
+    return { ok: false, status: 400, error: 'PO belum ada pengiriman/penerimaan — gunakan batal PO, bukan tutup sisa' };
   }
 
   const now = new Date();

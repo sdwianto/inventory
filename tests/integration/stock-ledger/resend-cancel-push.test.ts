@@ -30,6 +30,7 @@ vi.mock('@/lib/api/bg-jobs', async () => {
 });
 
 const { shortClosePoRemaining } = await import('@/lib/api/cpo-short-close');
+const { handleCustomerPo } = await import('@/lib/api/handlers/customer-po');
 const { pushResendCancelAfterCommit, sweepResendCancelPush } = await import('@/lib/api/resend-cancel-push');
 
 type ReplSet = { getUri(): string; stop(): Promise<boolean> };
@@ -134,6 +135,40 @@ describe.skipIf(!MongoMemoryReplSet)('Short-close → batal kirim ulang di vendo
     const retry = await pushResendCancelAfterCommit(db, TID, 'po1');
     expect(retry).toEqual({ pushed: 1, failed: 0 });
     expect((await db.collection(OUTBOX).findOne({ id: failed!.id }))?.status).toBe('DONE');
+  });
+
+  it('PO yang semua barangnya ditolak (belum ada penerimaan): short-close diizinkan & vendor diberi tahu', async () => {
+    await db.collection('customer_purchase_orders').updateOne(
+      { id: 'po1' },
+      { $set: { 'items.1.qtyShipped': 0, 'items.1.qtyReceived': 0 } },
+    );
+    const r = await (async () => {
+      const session = client.startSession();
+      try {
+        return await session.withTransaction(() => shortClosePoRemaining(db, session, {
+          tenantId: TID, poId: 'po1', reason: 'tidak jadi memesan', actor,
+        }));
+      } finally {
+        await session.endSession();
+      }
+    })();
+    expect(r).toMatchObject({ ok: true });
+    expect(await db.collection(OUTBOX).countDocuments({ type: 'ENSURE_PUSH_RESEND_CANCEL' })).toBe(1);
+  });
+
+  it('batal PO ditolak bila vendor sudah mengirim — arahkan ke tutup sisa PO', async () => {
+    // Belum ada penerimaan sama sekali, tapi Anggur sudah dikirim vendor (lalu ditolak).
+    await db.collection('customer_purchase_orders').updateOne({ id: 'po1' }, { $set: { 'items.1.qtyShipped': 0, 'items.1.qtyReceived': 0 } });
+    const route = '/customer-purchase-orders/po1/cancel';
+    const res = await handleCustomerPo({
+      db, route, method: 'POST', path: route.split('/').filter(Boolean), body: { reason: 'batal' },
+      url: new URL(`http://x/api${route}`),
+      auth: { userId: 'u1', role: 'ADMIN', tenantId: TID, name: 'Admin', email: 'a@x', isMaster: false, tenantName: TID },
+      request: undefined,
+    } as never);
+    expect(res!.status).toBe(400);
+    expect((await res!.json()).error).toMatch(/Tutup sisa PO/);
+    expect((await db.collection('customer_purchase_orders').findOne({ id: 'po1' }))?.status).toBe('PARTIAL_RECEIVED');
   });
 
   it('PO tanpa tolakan → tidak ada outbox, Sales tidak dipanggil', async () => {

@@ -1293,6 +1293,12 @@ export async function handleCustomerPo({
     }
     const anyReceived = (po.items || []).some((it: { qtyReceived?: number }) => (it.qtyReceived || 0) > 0);
     if (anyReceived) return err('PO sudah ada penerimaan barang, tidak bisa dibatalkan', 400);
+    // Vendor sudah mengirim (mis. semua barang ditolak saat GRN): SO vendor tidak bisa dibatalkan lagi —
+    // pakai "Tutup sisa PO", yang juga menutup hak kirim ulang barang tolakan di vendor.
+    const anyShipped = (po.items || []).some((it: { qtyShipped?: number }) => (it.qtyShipped || 0) > 0);
+    if (anyShipped) {
+      return err('Vendor sudah mengirim barang untuk PO ini — gunakan "Tutup sisa PO" (bukan batal) agar vendor ikut diberi tahu', 400);
+    }
 
     const now = new Date();
     const canceller = await actorSnapshot(db, auth);

@@ -131,7 +131,7 @@ export default function PoListCard({
     && num(it.qty) - num(it.qtyShortClosed) - num(it.qtyReceived) > 0.0001);
   const canShortCloseRow = Boolean(onShortClose) && !isOptimistic
     && SHORT_CLOSABLE_PO_STATUSES.includes(poStatus)
-    && poItems.some((it) => num(it.qtyReceived) > 0)
+    && poItems.some((it) => num(it.qtyReceived) > 0 || num(it.qtyShipped) > 0)
     && openRemainingLines.length > 0;
   const availability = usePoVendorAvailability(
     poId,
