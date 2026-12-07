@@ -24,6 +24,7 @@ import {
   executeCustomerTaxProfilePushJob,
   executeVendorLineDecisionPushJob,
   executeHutangPaymentPushJob,
+  executeResendCancelPushJob,
   executeSandboxResetJob,
   executeWebhookInboxJob,
   executeProductEnrichmentSyncJob,
@@ -286,6 +287,19 @@ export function registerInventoryHandlers(): void {
     lockKeyFromPayload: (payload, job) => `hutang-payment:${job.tenantId}:${String(payload.hutangId || job.id)}`,
     handler: async (ctx, payload) => assertExecutionHandlerSuccess(
       await executeHutangPaymentPushJob(ctx.db, ctx.tenantId, payload),
+    ),
+  });
+
+  registerHandler<Record<string, unknown>>({
+    type: 'RESEND_CANCEL_PUSH',
+    domain: 'inventory',
+    classification: 'IO_INTENSIVE',
+    requiredCapabilities: ['SYNC'],
+    requiresLock: true,
+    lockTtlTier: 'SHORT',
+    lockKeyFromPayload: (payload, job) => `resend-cancel:${job.tenantId}:${String(payload.poId || job.id)}`,
+    handler: async (ctx, payload) => assertExecutionHandlerSuccess(
+      await executeResendCancelPushJob(ctx.db, ctx.tenantId, payload),
     ),
   });
 

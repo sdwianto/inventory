@@ -214,5 +214,13 @@ export async function sweepAllStuckGrnInvoiceSyncs(
     /* best-effort */
   }
 
+  try {
+    const { sweepResendCancelPush } = await import('@/lib/api/resend-cancel-push');
+    const resend = await sweepResendCancelPush(db, { now: new Date(now) });
+    enqueued += resend.requeued;
+  } catch {
+    /* best-effort */
+  }
+
   return { scanned: rows.length, enqueued, cancelledMisrouted };
 }

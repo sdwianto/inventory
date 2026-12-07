@@ -48,6 +48,7 @@ export const JOB_TYPES = {
   CUSTOMER_TAX_PROFILE_PUSH: 'CUSTOMER_TAX_PROFILE_PUSH',
   VENDOR_LINE_DECISION_PUSH: 'VENDOR_LINE_DECISION_PUSH',
   HUTANG_PAYMENT_PUSH: 'HUTANG_PAYMENT_PUSH',
+  RESEND_CANCEL_PUSH: 'RESEND_CANCEL_PUSH',
 } as const;
 
 const MAX_ATTEMPTS = 3;
@@ -444,6 +445,9 @@ export async function processJob(db: Db, job: BgJob) {
     } else if (job.type === JOB_TYPES.HUTANG_PAYMENT_PUSH) {
       const { runHutangPaymentPushJob } = await import('@/lib/api/hutang-payment-push');
       outcome = await runHutangPaymentPushJob(db, job.tenantId, (job.payload || {}) as Record<string, unknown>);
+    } else if (job.type === JOB_TYPES.RESEND_CANCEL_PUSH) {
+      const { runResendCancelPushJob } = await import('@/lib/api/resend-cancel-push');
+      outcome = await runResendCancelPushJob(db, job.tenantId, (job.payload || {}) as Record<string, unknown>);
     } else {
       outcome = { error: `Unknown job type: ${job.type}` };
     }

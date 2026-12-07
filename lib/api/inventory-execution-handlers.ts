@@ -309,6 +309,15 @@ export async function executeHutangPaymentPushJob(
   return runHutangPaymentPushJob(db, tenantId, payload);
 }
 
+export async function executeResendCancelPushJob(
+  db: Db,
+  tenantId: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { runResendCancelPushJob } = await import('@/lib/api/resend-cancel-push');
+  return runResendCancelPushJob(db, tenantId, payload);
+}
+
 export async function executeAuditLogPurgeJob(
   db: Db,
 ): Promise<Record<string, unknown>> {

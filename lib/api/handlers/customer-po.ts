@@ -1268,8 +1268,14 @@ export async function handleCustomerPo({
     }));
     if (!result.ok) return err(result.error, result.status);
     await invalidateDashboardSnapshot(db, tenantId);
+    // Sisa kirim ulang tolakan GRN yang ditutup → tutup hak kirim ulang di SO vendor (gagal → job pemulihan).
+    let resendCancelPush: { pushed: number; failed: number } | null = null;
+    if (result.resendCancel.length) {
+      const { pushResendCancelAfterCommit } = await import('@/lib/api/resend-cancel-push');
+      resendCancelPush = await pushResendCancelAfterCommit(db, tenantId, path[1]).catch(() => ({ pushed: 0, failed: 1 }));
+    }
     const updated = await db.collection('customer_purchase_orders').findOne({ id: path[1], tenantId });
-    return ok({ ...(await enrichOnePo(db, updated as JsonObject)), shortClose: result });
+    return ok({ ...(await enrichOnePo(db, updated as JsonObject)), shortClose: result, resendCancelPush });
   }
 
   // POST /customer-purchase-orders/:id/cancel — TX CANCELLED + ENSURE_PUSH_CANCEL_SO (W1-2)

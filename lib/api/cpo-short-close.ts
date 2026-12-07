@@ -10,6 +10,9 @@ import { pickForwardCpoStatus, rollupCpoProgressStatus, lineBackorderQty, type C
 import { poLineRemaining } from '@/lib/api/po-receive-control';
 import { roundQty } from '@/lib/stock-ledger/precision';
 import { tenantIdMatchFilter } from '@/lib/api/tenant-scope';
+import { randomUUID } from 'node:crypto';
+import { insertResendCancelOutbox } from '@/lib/api/resend-cancel-push';
+import type { ResendCancelLine } from '@/lib/api/customer-po-resend-cancel-sales';
 
 export const PO_SHORT_CLOSE_ROLES = new Set(['SUPERVISOR', 'ADMIN', 'MASTER', 'OWNER']);
 
@@ -18,7 +21,12 @@ const SHORT_CLOSABLE_STATUSES = new Set(['CONFIRMED', 'PARTIAL_CANCELLED', 'PART
 export type PoShortCloseActor = { userId: string; userName: string; role?: string };
 
 export type PoShortCloseResult =
-  | { ok: true; poId: string; noPO: string; status: string; lines: Array<{ lineId?: string; nama?: string; satuan?: string; qtyClosed: number }> }
+  | {
+    ok: true; poId: string; noPO: string; status: string;
+    lines: Array<{ lineId?: string; nama?: string; satuan?: string; qtyClosed: number }>;
+    /** Porsi sisa yang berasal dari tolakan GRN (hak kirim ulang di vendor) — dikirim ke Sales setelah commit. */
+    resendCancel: ResendCancelLine[];
+  }
   | { ok: false; status: number; error: string };
 
 export async function shortClosePoRemaining(
@@ -48,9 +56,21 @@ export async function shortClosePoRemaining(
 
   const now = new Date();
   const closedLines: Array<{ lineId?: string; nama?: string; satuan?: string; qtyClosed: number }> = [];
+  const resendCancel: ResendCancelLine[] = [];
   const nextItems: CpoLine[] = items.map((line) => {
     const remaining = poLineRemaining(line);
     if (!(remaining > 0)) return line;
+    // Sisa yang berasal dari tolakan GRN = hak kirim ulang di SO vendor → vendor perlu diberi tahu.
+    const rejectedOpen = roundQty(Math.min(remaining, lineBackorderQty(line)));
+    const vendorTenantId = String((line as { vendorTenantId?: unknown }).vendorTenantId || po.vendorTenantId || '');
+    if (rejectedOpen > 0 && line.lineId && vendorTenantId && vendorTenantId !== 'multi') {
+      resendCancel.push({
+        lineId: String(line.lineId),
+        vendorTenantId,
+        vendorKode: (line as { vendorKode?: string }).vendorKode || (line as { kode?: string }).kode || null,
+        qty: rejectedOpen,
+      });
+    }
     closedLines.push({
       lineId: line.lineId ? String(line.lineId) : undefined,
       nama: String(line.nama || line.kode || ''),
@@ -93,6 +113,12 @@ export async function shortClosePoRemaining(
   );
   if (res.matchedCount === 0) return { ok: false, status: 409, error: 'PO berubah bersamaan — muat ulang lalu coba lagi' };
 
+  if (resendCancel.length) {
+    await insertResendCancelOutbox(db, input.tenantId, {
+      poId: input.poId, noPO: po.noPO ? String(po.noPO) : null, eventId: randomUUID(), reason, lines: resendCancel,
+    }, session);
+  }
+
   await writeAuditLog(db, {
     tenantId: input.tenantId,
     action: 'CPO_SHORT_CLOSED',
@@ -104,5 +130,5 @@ export async function shortClosePoRemaining(
     metadata: { noPO: po.noPO, fromStatus: status, toStatus: nextStatus, reason, lines: closedLines },
   }, session);
 
-  return { ok: true, poId: input.poId, noPO: String(po.noPO || ''), status: nextStatus, lines: closedLines };
+  return { ok: true, poId: input.poId, noPO: String(po.noPO || ''), status: nextStatus, lines: closedLines, resendCancel };
 }
